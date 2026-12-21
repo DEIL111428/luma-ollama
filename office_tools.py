@@ -1,5 +1,7 @@
 """Document functions for Luma. No macros or formula evaluation."""
 import csv
+import excel_tools as excel
+from review import Preview
 from io import BytesIO, StringIO
 import os
 from pathlib import Path
@@ -115,6 +117,7 @@ def build(ext, raw, old, content):
     out=BytesIO()
     src=checked(raw,ext) if raw is not None else None
     preview=content
+    details={}
     if ext==".docx":
         from docx import Document
         from docx.shared import Pt,RGBColor
@@ -126,6 +129,7 @@ def build(ext, raw, old, content):
             runs=[r for r in hits[0].runs if old in r.text]
             if len(runs)!=1 or any(runs[0]._r.xpath(q) for q in (".//w:drawing",".//w:fldChar",".//w:instrText")):
                 raise ValueError("Фрагмент пересекает границу форматирования. Выберите более короткий текст.")
+            details=dict(before=hits[0].text,after=hits[0].text.replace(old,content,1),location=next(i for i,p in enumerate(paragraphs(doc),1) if p._p is hits[0]._p))
             runs[0].text=runs[0].text.replace(old,content,1)
             preview=f"Было\n{old}\n\nСтанет\n{content}"
         else:
@@ -145,12 +149,22 @@ def build(ext, raw, old, content):
         from openpyxl.utils import get_column_letter
         book=xl.load_workbook(src) if src else xl.Workbook()
         if src:
-            sheet,addr=sheet_and_address(book,old)
+            sheet,addr=excel.locate(book,old,single=True)
             if not re.fullmatch("[A-Z]{1,3}[1-9][0-9]{0,6}",addr): raise ValueError("Укажите ячейку, например B2.")
             cell=sheet[addr]
             if cell.column>16384 or sheet.protection.sheet: raise ValueError("Ячейка недоступна.")
             preview=f"{sheet.title}!{addr}\nБыло: {cell.value if cell.value is not None else 'пусто'}\nСтанет: {content}"
+            previous=cell.value
+            if cell.data_type=="f": raise ValueError("Ячейка содержит формулу. Выберите ячейку с исходным значением.")
+            parsed=excel.amount(content)
+            if isinstance(previous,(int,float)) and parsed is not None:
+                content=format(parsed,"f")
             cell_value(cell,content)
+            if previous==cell.value:raise ValueError("Значение не изменилось.")
+            context=sheet.cell(cell.row,1).value if cell.column!=1 else None
+            field=sheet.cell(1,cell.column).value if cell.row>1 else None
+            rubles="₽" in cell.number_format or (str(field).lower()=="сумма" and str(sheet["A1"].value).lower()=="категория")
+            details=dict(sheet=sheet.title,address=addr,rows=[[previous,cell.value]],category=context,field=field,rubles=rubles)
         else:
             sheet=book.active
             sheet.title="Данные"
@@ -166,24 +180,31 @@ def build(ext, raw, old, content):
                         cell.fill=PatternFill("solid",fgColor="135653")
                     col=sheet.column_dimensions[get_column_letter(j)]
                     col.width=min(65,max(col.width,len(v)+4))
+            details=dict(sheet=sheet.title,rows=list(sheet.values))
             sheet.freeze_panes="A2"
             sheet.row_dimensions[1].height=22
             sheet.auto_filter.ref=sheet.dimensions
+            if excel.style_new(sheet):
+                details["rows"]=list(sheet.values)
+                details["summary"]="Денежный формат ₽ · чередование строк · автоматический итог"
         book.save(out)
         book.close()
     else:
         addition=pdf_bytes(content)
-        if not src: return addition,preview
-        if old: raise ValueError("В PDF можно только добавлять страницы. Оставьте old пустым.")
         from pypdf import PdfReader,PdfWriter
+        generated=PdfReader(BytesIO(addition))
+        details=dict(pages=[page.extract_text() for page in generated.pages],offset=0)
+        if not src: return addition,Preview(preview,**details)
+        if old: raise ValueError("В PDF можно только добавлять страницы. Оставьте old пустым.")
         reader=PdfReader(src)
+        details["offset"]=len(reader.pages)
         if reader.is_encrypted: raise ValueError("Защищённый PDF.")
         if b"/ByteRange" in raw: raise ValueError("Подписанный PDF не изменяется.")
         writer=PdfWriter(clone_from=reader)
-        writer.append(PdfReader(BytesIO(addition)))
+        writer.append(generated)
         writer.write(out)
         preview="Новые страницы в конце PDF\n"+content
-    return out.getvalue(),preview
+    return out.getvalue(),Preview(preview,**details)
 
 
 def save(path,backups,ask,recheck,content,old=None):
@@ -193,9 +214,18 @@ def save(path,backups,ask,recheck,content,old=None):
     raw=None if create else load(path)
     ext=path.suffix.lower()
     result,preview=build(ext,raw,old,content)
+    return publish(path,backups,ask,recheck,raw,result,preview)
+
+
+def publish(path,backups,ask,recheck,raw,result,preview):
+    create=raw is None
+    ext=path.suffix.lower()
     checked(result,ext)
-    notice="Новый документ в notes · OneDrive" if create else "Перед правкой сохранится копия. Сложное оформление может измениться."
-    ask(("Создать файл " if create else "Изменить файл ")+ext[1:].upper(),str(path),preview,notice)
+    notice="Новый документ в notes" if create else "Перед правкой сохранится копия. Сложное оформление может измениться."
+    title=("Создать файл " if create else "Изменить файл ")+ext[1:].upper()
+    if ext==".xlsx" and not create:
+        title="Изменить ячейку Excel" if preview.details.get("address") else "Добавить диаграмму" if preview.details.get("chart") else "Оформить таблицу Excel"
+    ask(title,str(path),preview,notice)
     recheck()
     if create:
         with path.open("xb") as f: f.write(result)
@@ -212,5 +242,10 @@ def save(path,backups,ask,recheck,content,old=None):
         if load(path)!=raw: raise ValueError("Документ изменён во время записи.")
         os.replace(temp,path)
     finally: temp.unlink(missing_ok=True)
-    return "Документ обновлён. Копия: "+backup.name
+    detail=preview.details if isinstance(preview,Preview) else {}
+    change=detail.get("summary","Документ обновлён")
+    if "address" in detail:
+        before,after=detail["rows"][0]
+        change=f"{detail['sheet']}!{detail['address']} · {before} → {after}"
+    return change+". Копия: "+backup.name
 

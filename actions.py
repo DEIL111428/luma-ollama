@@ -1,12 +1,15 @@
 """Fixed tool interfaces. Only the UI can authorize an external action."""
 import desktop_tools as desktop
+import excel_tools as excel
 import office_tools as office
 import difflib
+from review import Preview
 import html
 import os
 from pathlib import Path
 import re
 import subprocess
+import programs
 import tempfile
 from urllib.parse import urlencode, urlsplit, parse_qs
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -22,24 +25,29 @@ LABELS = {"open_site":"Сайт","window":"Управление окном","doc
           "web_search":"Поиск в интернете", "launch_app":"Запуск программы"}
 
 
+LABELS.update(excel.LABELS)
+
 def schema(name, description, *args):
     fields = {a:{"type":"string"} for a in args}
     if name=="window": fields["operation"]["enum"]=list(desktop.VERBS)
     if name in ("launch_app","window"):
-        fields["app"]["enum"] = list(APPS)
+        fields["app"]["description"]="Название программы или псевдоним из запроса без аргументов и пути."
     return dict(type="function", function=dict(name=name, description=description,
         parameters=dict(type="object", properties=fields, required=list(args), additionalProperties=False)))
 
 
 TOOLS = [
+    *[schema(key,title+" в XLSX. range — Данные!B2:B6 или пусто для автоопределения.","filename","range") for key,title in excel.LABELS.items() if key not in ("excel_chart","excel_edit_cell")],
+    schema("excel_chart","Добавить диаграмму Excel, type: bar или pie.","filename","range","type"),
+    schema("excel_edit_cell","Изменить ячейку Excel по адресу B5 или Данные!B5.","filename","address","value"),
     schema("document","Читать DOCX (part = номер фрагмента), PDF (номер страницы), XLSX (Лист!A1:C8). По умолчанию part пуст.","filename","part"),
     schema("open_document","Открыть файл docx/xlsx/pdf из notes в стандартной программе.","filename"),
     schema("open_site","Открыть сайт HTTPS в браузере.","url"),
-    schema("window","Управление окном. Свернуть minimize, развернуть maximize, восстановить restore, закрыть close.","app","operation"),
+    schema("window","Управление окном. Показать focus, свернуть minimize, развернуть maximize, восстановить restore, закрыть close.","app","operation"),
     schema("create_file","Создать .txt .md .docx .pdf или .xlsx в notes. В XLSX content — строки через перенос, столбцы через точку с запятой.","filename","content"),
     schema("edit_file","Для XLSX old — адрес ячейки B2, new — значение. В DOCX/TXT/MD замени old на new. Для добавления в конец и PDF old пустой.","filename","old","new"),
     schema("web_search","Искать в интернете по короткому запросу. Возвращает заголовки, ссылки и описания.","query"),
-    schema("launch_app","Запустить программу.","app")
+    schema("launch_app","Открыть приложение по названию, например Telegram, VS Code, Steam. Если открыто, показать окно.","app")
 ]
 
 
@@ -84,8 +92,8 @@ def write(folder, backups, ask, filename, content=None, old=None, new=None):
             preview = f"До: {before!r}\nПосле: {after!r}"
     if not after.strip() or after == before or len(after.encode()) > 65536 or "\0" in after:
         raise ValueError("Пустой текст, нет изменений или превышен лимит 64 КиБ.")
-    ask("Создать файл" if creating else "Изменить файл", str(path), preview,
-        "Новый файл в папке OneDrive" if creating else "До записи будет сохранена резервная копия")
+    ask("Создать файл" if creating else "Изменить файл", str(path), Preview(preview,before=before,after=after),
+        "Новый файл в папке notes" if creating else "До записи будет сохранена резервная копия")
     if target(folder,filename) != path:
         raise ValueError("Изменился путь")
     if creating:
@@ -161,20 +169,68 @@ def search(query):
     raise RuntimeError("Поиск недоступен или нет результатов. Попробуйте позже.")
 
 
-def execute(name, args, folder, backups, approve, emit):
+def run_program(catalog,app,operation,ask,stopped):
+    def verify(entry):
+        catalog.verify(entry)
+        if stopped():raise Declined("Запрос остановлен.")
+    verify(app)
+    if operation or desktop.windows(app):
+        result=desktop.control(app,operation or "focus",ask,None,verify)
+    else:
+        background=desktop.running(app)
+        notice=app.source+" · Без аргументов и командной оболочки. Проверьте источник приложения."
+        if background:notice+=" Процесс уже работает без доступного окна. Повторный запуск может открыть второй экземпляр."
+        ask("Запустить программу",app.name,app.target,notice)
+        verify(app)
+        if desktop.windows(app) or (not background and desktop.running(app)):raise ValueError("Приложение уже открыто. Повторите запрос для переключения.")
+        if stopped():raise Declined("Запрос остановлен.")
+        if app.packaged:programs.activate_package(app)
+        else:subprocess.Popen([app.target],executable=app.target,cwd=SYSTEM,shell=False)
+        result="Команда запуска передана Windows: "+app.name
+    if operation in (None,"focus","restore","maximize"):catalog.remember(app)
+    return result
+
+
+def execute(name, args, folder, backups, approve, emit, catalog=None, stopped=lambda:False):
     spec=next(t["function"] for t in TOOLS if t["function"]["name"]==name)
-    if not isinstance(args,dict) or set(args)!=set(spec["parameters"]["required"]) or not all(
+    required=set(spec["parameters"]["required"])
+    if name=="excel_analyze" and isinstance(args,dict) and "income" in args:required.add("income")
+    if not isinstance(args,dict) or set(args)!=required or not all(
         isinstance(v,str) and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]",v)
         for v in args.values()):
         raise ValueError("Некорректные параметры инструмента")
     def ask(*info):
-        if not approve or not approve(*info):
+        if stopped() or not approve or not approve(*info) or stopped():
             raise Declined("Действие отменено. Запрос остановлен.")
     if name=="open_site": return desktop.open_site(args["url"],ask)
-    if name=="window": return desktop.control(args["app"],args["operation"],ask,APPS)
+    if name in ("launch_app","window"):
+        if catalog is None:
+            # Standalone callers without a desktop session keep the original allowlist.
+            catalog=programs.Catalog(backups.parent,APPS)
+            if catalog.prefs is not None:
+                for title,path in APPS.values():
+                    try:catalog.entries.append(programs.executable(path,"Windows",title))
+                    except (OSError,ValueError):continue
+                catalog.loaded=True
+        app=catalog.find(args["app"],ask)
+        if name=="window" and not args["operation"]:raise ValueError("Выберите операцию.")
+        return run_program(catalog,app,args.get("operation"),ask,stopped)
     if "filename" in args:
         filename=args["filename"]
         path=target(folder,filename)
+        if name in excel.LABELS:
+            if path.suffix.lower()!=".xlsx" or not path.is_file():raise ValueError("Нужен существующий файл XLSX в notes.")
+            def recheck():
+                if stopped():raise Declined("Действие отменено.")
+                return target(folder,filename)
+            if name=="excel_edit_cell":
+                return office.save(path,backups,ask,recheck,args["value"],args["address"])
+            raw=office.load(path)
+            src=office.checked(raw,".xlsx")
+            if name in ("excel_chart","excel_format"):
+                result,preview=excel.modify(src,name,args["range"],args.get("type"))
+                return office.publish(path,backups,ask,recheck,raw,result,preview)
+            return excel.report(src,name,args["range"],args.get("income",""))
         if path.suffix.lower() in office.EXT:
             if name=="document": return office.read(path,args["part"])
             if name=="open_document":
@@ -187,22 +243,13 @@ def execute(name, args, folder, backups, approve, emit):
         if name in ("document","open_document"): raise ValueError("Нужен DOCX, XLSX или PDF.")
     if name in ("create_file","edit_file"):
         return write(folder,backups,ask,**args)
-    if name=="launch_app":
-        key=desktop.key_for(args["app"])
-        key={"калькулятор":"calculator","блокнот":"notepad","calc":"calculator","mspaint":"paint"}.get(key,key)
-        if key not in APPS: raise ValueError("Программа отсутствует в списке")
-        title,path=APPS[key]
-        if not path.is_file(): raise ValueError("Программа не установлена")
-        ask("Запустить программу",title,str(path),"Запуск без аргументов и командной оболочки")
-        subprocess.Popen([str(path)],cwd=SYSTEM,shell=False)
-        return "Команда запуска передана Windows: "+title
     query=args["query"].strip()
     if not 1<=len(query)<=200 or not query.isprintable():
         raise ValueError("Введите запрос до 200 символов в одну строку")
     ask("Поиск в интернете","DuckDuckGo  ·  при недоступности — Bing",query,
         "Поисковику будет передан текст выше. Проверьте личные данные.")
     hits=search(query)
-    emit("sources","\n".join(f"[{i}] {title}\n{url}" for i,(title,url,_) in enumerate(hits,1)))
+    emit("sources",[(title,url) for title,url,_ in hits])
     return "\n".join(f"[{i}] {title} ({urlsplit(url).hostname}): {snippet}"
                      for i,(title,url,snippet) in enumerate(hits,1))
 
