@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from .brand import Brand
 from .theme import button, confirm, icon, label, layout
 
 
@@ -53,7 +54,8 @@ class Sidebar(QFrame):
         self.win = win
         self.setObjectName("side")
         box = layout(self, pad=12, gap=8)
-        box.addWidget(label(" ✦  Luma", 24, "#99efd2", 700))
+        self.brand = Brand()
+        box.addWidget(self.brand)
         self.new = button("  Новый диалог", win.reset, "new", "plus")
         box.addWidget(self.new)
         self.search = QLineEdit()

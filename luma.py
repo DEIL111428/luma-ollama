@@ -260,6 +260,7 @@ class Window(QWidget):
         if self.monitor:
             self.monitor.close()
         self.usage = None
+        self.side.brand.set_state("idle")
         self.provider.setCurrentIndex(index)
         self.cfg["provider"] = "codex" if index else "ollama"
         self.persist_config()
@@ -298,6 +299,7 @@ class Window(QWidget):
         if cloud:
             model = "GPT-6 Luna"
             state = "Codex · облако"
+        self.side.brand.provider(cloud, ok, self.checking)
         self.side.server.setText("●  " + state)
         self.side.server.setWordWrap(True)
         self.side.server.setStyleSheet(
@@ -356,6 +358,7 @@ class Window(QWidget):
     def open_chat(self, cid: int | None) -> None:
         if self.busy:
             return
+        self.side.brand.set_state("idle")
         if cid and self.compact and not self.side.isHidden():
             self.toggle()
         self.drafts[self.chat] = self.input.source_text()
@@ -480,7 +483,11 @@ class Window(QWidget):
             req["done"].set()
 
     def local_source(self, text, source):
-        path = save_dialog(self, source)
+        self.side.brand.set_state("action")
+        try:
+            path = save_dialog(self, source)
+        finally:
+            self.side.brand.set_state("idle")
         if not path:
             self.input.setFocus()
             return
@@ -589,6 +596,7 @@ class Window(QWidget):
         }
         self.pending = []
         self.usage = None
+        self.side.brand.set_state("action" if local_command else "thinking")
         self.busy = True
         self.cancel = threading.Event()
         self.lock()
@@ -653,9 +661,13 @@ class Window(QWidget):
             return
         self.flush()
         if kind == "progress":
+            self.side.brand.set_state("action")
             self.reply.hide_usage()
             self.reply.status.setText(f"Шаг {data[0]} из 4 · {data[1]}…")
         elif kind == "step":
+            self.side.brand.set_state(
+                {"error": "error", "cancel": "idle"}.get(data[0], "thinking")
+            )
             self.meta["steps"].append(data)
             self.reply.step(*data)
             self.reply.status.setText("Подготовка ответа…")
@@ -669,6 +681,7 @@ class Window(QWidget):
         elif kind == "stats":
             self.meta["stats"] += " · " + data
         elif kind == "error":
+            self.side.brand.set_state("error")
             self.meta["stats"] += " · " + data
             self.meta["error"] = (
                 data
@@ -692,6 +705,8 @@ class Window(QWidget):
                 self.meta["error"] = "Генерация остановлена."
             if self.meta["steps"] and self.meta["steps"][-1][0] == "error":
                 self.meta["error"] = "Действие не выполнено. Проверьте журнал агента."
+            failed = self.meta.get("error") and not self.cancel.is_set()
+            self.side.brand.set_state("error" if failed else "idle")
             self.reply.finish(self.meta)
             self.store("assistant", self.reply.raw, self.meta)
             self.busy = False

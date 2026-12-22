@@ -164,6 +164,41 @@ class UITests(unittest.TestCase):
         self.assertEqual(w.cfg["model"], original)
         self.assertEqual(w.provider.currentText(), "Ollama")
 
+    def test_brand(self):
+        w = self.w
+        w.side.show()
+        brand = w.side.brand
+        self.assertEqual(brand.name, "Ollama")
+        w.switch_provider(1)
+        self.assertEqual(brand.name, "Codex")
+        w.switch_provider(0)
+        observed = []
+
+        def generate(cfg, history, agent, send, stop, approve):
+            send("progress", (1, "Шаг"))
+            send("step", ("ok", "Готово"))
+            send("error", "Сервер прервал ответ")
+
+        original = brand.set_state
+
+        def record(state):
+            original(state)
+            observed.append(state)
+
+        with (
+            patch.object(brand, "set_state", record),
+            patch.object(e, "generate", generate),
+        ):
+            w.input.setPlainText("Привет")
+            w.submit()
+            self.assertTrue(wait_for(lambda: not w.busy, 3000))
+        self.assertEqual(observed[:4], ["thinking", "action", "thinking", "error"])
+        self.assertEqual(brand.state, "error")
+        w.reset()
+        self.assertEqual(brand.state, "idle")
+        w.side.hide()
+        self.assertFalse(brand.timer.isActive())
+
     def test_settings(self):
         d = Settings(self.w)
         self.show(d)
