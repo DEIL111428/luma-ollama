@@ -4,10 +4,11 @@ import datetime as dt
 import json
 import sys
 import threading
+from pathlib import Path
 from urllib.error import HTTPError
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -714,7 +715,14 @@ class Window(QWidget):
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        from ctypes import windll
+
+        # Give Luma its own taskbar group instead of inheriting pythonw.exe's.
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID("Luma.Desktop.Assistant")
     app = QApplication(sys.argv)
+    app.setApplicationName("Luma")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("ui") / "luma.ico")))
     app.setStyle("Fusion")
     app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     app.setStyleSheet(STYLE)
