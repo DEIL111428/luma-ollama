@@ -58,7 +58,7 @@
 | **Отказ в передаче данных** | **Производительность ноутбука** |
 | [![Журнал чтения заметки и отмены передачи текста в Codex](screenshots/redesign/43-declined.png)](screenshots/redesign/43-declined.png) | [![Окно производительности при генерации ответа Qwen](screenshots/redesign/44-performance.png)](screenshots/redesign/44-performance.png) |
 
-[Предпросмотр отправки в Codex](screenshots/redesign/41-send.png) · [Сохранение кода](screenshots/redesign/25-save-source.png) · [Правка ячейки](screenshots/redesign/30-excel-edit.png) · [Диаграмма](screenshots/redesign/31-excel-chart.png) · [Все снимки](screenshots/redesign/)
+[Настройки модели](screenshots/redesign/46-model.png) · [Предпросмотр отправки в Codex](screenshots/redesign/41-send.png) · [Сохранение кода](screenshots/redesign/25-save-source.png) · [Правка ячейки](screenshots/redesign/30-excel-edit.png) · [Диаграмма](screenshots/redesign/31-excel-chart.png) · [Все снимки](screenshots/redesign/)
 
 <a id="install"></a>
 ## Установка на Windows
@@ -276,7 +276,5 @@ ollama list
 | Материал | Что внутри |
 |---|---|
 | [Сравнение моделей Qwen](Luma-Qwen-comparison.md) | 42 ответа на 14 заданий в чате и агенте |
-| [Отчёт об установке](Ollama.md) | Проверка окружения и 29 снимков ранней версии |
-| [Развитие интерфейса](REDESIGN.md) | Экраны и решения по оформлению |
-| [Материалы защиты](Защита-Luma.md) · [Речь](Речь-Luma.md) | Архитектура и сценарий демонстрации |
-| [Архив для защиты](Luma-защита.zip) | Оба документа с иллюстрациями |
+| [Установка и проверка Ollama](Ollama.md) | Загрузка Qwen, контрольные запросы и настройка модели в Luma |
+| [Описание проекта](Защита-Luma.md) | Архитектура, интерфейс на PySide6, безопасность и демонстрация |
