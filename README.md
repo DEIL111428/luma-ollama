@@ -11,7 +11,7 @@
 
 [Установка](#install)　 ·　 [Первый запуск](#start)　 ·　 [Галерея](#gallery)　 ·　 [Команды](#commands)　 ·　 [Решение проблем](#help)
 
-<img src="screenshots/redesign/32-local.png" width="820" alt="Главное окно Luma с выбранной локальной моделью Qwen3.5 2B и переключателем Чат / Агент">
+<img src="screenshots/redesign/36-home.png" width="820" alt="Главное окно Luma с роботом на боковой панели и выбранной моделью Qwen3.5 2B">
 
 </div>
 
@@ -37,15 +37,28 @@
 <a id="gallery"></a>
 ## Интерфейс
 
-Нажмите на снимок, чтобы рассмотреть детали. На отдельных снимках показаны предыдущие версии интерфейса.
+### Как понять, что делает Luma
 
-| Чат и журнал действий Codex | Анализ бюджета в Excel |
+Робот в верхней части боковой панели показывает состояние приложения. Рядом с ним указан выбранный источник модели — **Ollama** или **Codex**.
+
+| Ожидание | Генерация ответа | Действие агента | Ошибка |
+|:---:|:---:|:---:|:---:|
+| ![Робот моргает](screenshots/redesign/robot-idle.gif) | ![Глаза двигаются из стороны в сторону](screenshots/redesign/robot-thinking.gif) | ![Мятная подсветка робота](screenshots/redesign/robot-action.gif) | ![Оранжевые глаза](screenshots/redesign/40-error.png) |
+| Робот время от времени моргает | Глаза двигаются, пока модель готовит ответ | Вокруг робота появляется мятное свечение | Глаза становятся оранжевыми |
+
+Чтобы проверить, какое действие выполнил агент, разверните журнал над его ответом. При ошибке посмотрите сообщение в чате перед повторной отправкой запроса.
+
+### Luma в работе
+
+Нажмите на снимок, чтобы открыть его в полном размере.
+
+| Анализ бюджета в Excel | Создание файла через Codex |
 |:---:|:---:|
-| [![Пример ответа и создания файла в Codex](screenshots/redesign/34-cloud-result.png)](screenshots/redesign/34-cloud-result.png) | [![Отчёт по расходам из книги Excel](screenshots/redesign/29-excel-report.png)](screenshots/redesign/29-excel-report.png) |
-| **Предпросмотр исходного кода** | **Подтверждение отправки в облако** |
-| [![Предпросмотр Python-кода перед сохранением](screenshots/redesign/25-save-source.png)](screenshots/redesign/25-save-source.png) | [![Текст запроса и история перед отправкой в Codex](screenshots/redesign/33-cloud-confirm.png)](screenshots/redesign/33-cloud-confirm.png) |
+| [![Сводка расходов из книги Excel](screenshots/redesign/45-budget.png)](screenshots/redesign/45-budget.png) | [![Результат создания файла в режиме агента](screenshots/redesign/42-created.png)](screenshots/redesign/42-created.png) |
+| **Отказ в передаче данных** | **Производительность ноутбука** |
+| [![Журнал чтения заметки и отмены передачи текста в Codex](screenshots/redesign/43-declined.png)](screenshots/redesign/43-declined.png) | [![Окно производительности при генерации ответа Qwen](screenshots/redesign/44-performance.png)](screenshots/redesign/44-performance.png) |
 
-[Каталог программ](screenshots/redesign/22-applications.png) · [Правка ячейки](screenshots/redesign/30-excel-edit.png) · [Диаграмма](screenshots/redesign/31-excel-chart.png) · [Все снимки](screenshots/redesign/)
+[Предпросмотр отправки в Codex](screenshots/redesign/41-send.png) · [Сохранение кода](screenshots/redesign/25-save-source.png) · [Правка ячейки](screenshots/redesign/30-excel-edit.png) · [Диаграмма](screenshots/redesign/31-excel-chart.png) · [Все снимки](screenshots/redesign/)
 
 <a id="install"></a>
 ## Установка на Windows
